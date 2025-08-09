@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blockchain Simulator — LMS Assignment</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+          --banner-bg: linear-gradient(90deg, #0ea5e9 0%, #2563eb 100%);
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .block {
+            transition: all 0.3s ease-in-out;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        .block.invalid {
+            background-color: #fecaca; /* Red-200 */
+            border-color: #f87171; /* Red-400 */
+            animation: shake 0.82s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        .chain-link {
+            position: absolute;
+            top: 50%;
+            left: -40px;
+            width: 40px;
+            height: 5px;
+            background-color: #60a5fa; /* Blue-400 */
+            transform: translateY(-50%);
+        }
+        .chain-link.invalid {
+            background-color: #f87171; /* Red-400 */
+        }
+        .tooltip {
+            visibility: hidden;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .has-tooltip:hover .tooltip {
+            visibility: visible;
+            opacity: 1;
+        }
+        #capture-area {
+            position: relative;
+            background: #fff;
+            padding: 16px;
+            border-radius: 14px;
+            box-shadow: 0 10px 25px rgba(2,6,23,0.06);
+        }
+        /* Full-width banner for submission details (visible only during capture trigger) */
+        #screenshotOverlay {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: var(--banner-bg);
+            color: white;
+            padding: 14px 18px;
+            z-index: 100;
+            font-size: 14px;
+            border-top-left-radius: 14px;
+            border-top-right-radius: 14px;
+            box-shadow: 0 8px 16px rgba(2,6,23,.2) inset;
+        }
+        .overlay-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 12px;
+            align-items: center;
+        }
+        .overlay-item {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            font-weight: 600;
+            word-break: break-word;
+        }
+        .overlay-label {
+            font-weight: 500;
+            opacity: .9;
+        }
+        .screenshot-hash-visible {
+            height: auto;
+            min-height: 45px;
+            resize: none;
+            overflow-wrap: break-word;
+            font-size: 11px;
+            line-height: 1.2;
+            padding: 4px;
+        }
+        @keyframes shake {
+          10%, 90% { transform: translate3d(-1px, 0, 0); }
+          20%, 80% { transform: translate3d(2px, 0, 0); }
+          30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+          40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        @keyframes pulse {
+          0% { box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.7); } /* blue-400 */
+          70% { box-shadow: 0 0 0 12px rgba(96, 165, 250, 0); }
+          100% { box-shadow: 0 0 0 0 rgba(96, 165, 250, 0); }
+        }
+        .mining-pulse {
+            animation: pulse 2s infinite;
+        }
+        /* Ensure header spacing isn't hidden beneath overlay */
+        .overlay-spacer {
+            height: 58px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+    <div class="container mx-auto p-4 md:p-8">
+        <!-- BEGIN capture area: now includes header, blocks, side panel AND nodes -->
+        <div id="capture-area">
+            <div id="screenshotOverlay">
+                <div class="overlay-grid">
+                    <div class="overlay-item"><i data-lucide="user" class="w-4 h-4"></i><span><span class="overlay-label">Name:</span> <span id="ovName">N/A</span></span></div>
+                    <div class="overlay-item"><i data-lucide="id-card" class="w-4 h-4"></i><span><span class="overlay-label">Roll No:</span> <span id="ovRoll">N/A</span></span></div>
+                    <div class="overlay-item"><i data-lucide="clock" class="w-4 h-4"></i><span><span class="overlay-label">Timestamp:</span> <span id="ovTs">N/A</span></span></div>
+                </div>
+            </div>
+            <div class="overlay-spacer"></div>
+
+            <header class="text-center mb-6">
+                <h1 class="text-4xl md:text-5xl font-bold text-gray-900">Blockchain Simulator</h1>
+                <p class="text-lg text-gray-600 mt-2">An interactive tool to understand the fundamentals of blockchain.</p>
+            </header>
+
+            <main class="w-full">
+                <div class="flex flex-wrap justify-between items-center mb-4 gap-4">
+                    <h2 class="text-2xl font-semibold">Blocks on the Chain</h2>
+                    <div class="flex gap-2 flex-wrap">
+                        <button id="addBlockBtn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-transform transform hover:scale-105 flex items-center gap-2">
+                            <i data-lucide="plus-circle" class="w-5 h-5"></i> Add Block
+                        </button>
+                        <button id="addNodeBtn" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-transform transform hover:scale-105 flex items-center gap-2">
+                            <i data-lucide="server" class="w-5 h-5"></i> Add Node
+                        </button>
+                        <button id="restartBtn" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-transform transform hover:scale-105 flex items-center gap-2">
+                            <i data-lucide="refresh-cw" class="w-5 h-5"></i> Restart
+                        </button>
+                        <button id="shareBtn" class="bg-teal-500 hover:bg-teal-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-transform transform hover:scale-105 flex items-center gap-2">
+                            <i data-lucide="share-2" class="w-5 h-5"></i> Share
+                        </button>
+                    </div>
+                </div>
+
+                <div id="blockchain" class="space-y-6">
+                    <!-- Blocks will be injected here -->
+                </div>
+            </main>
+
+            <div class="flex flex-col lg:flex-row gap-8 mt-8">
+                <!-- Educational Panel Column -->
+                <aside class="w-full lg:w-1/3 bg-white p-6 rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-semibold mb-4 border-b pb-2">How It Works</h2>
+                    <div id="educational-panel" class="space-y-4 text-gray-700">
+                        <div id="info-welcome">
+                            <h3 class="font-bold text-lg text-gray-800">Welcome!</h3>
+                            <p>This simulator demonstrates blockchain concepts. Start by adding a new block or typing data into the genesis block.</p>
+                        </div>
+                        <div id="info-data" class="hidden">
+                            <h3 class="font-bold text-lg text-gray-800">Block Data</h3>
+                            <p>Any data can be stored in a block. When you change the data, the block's hash changes instantly. Notice how this invalidates the block and the rest of the chain!</p>
+                        </div>
+                        <div id="info-hash" class="hidden">
+                            <h3 class="font-bold text-lg text-gray-800">The Hash</h3>
+                            <p>A hash is a unique digital fingerprint of the block's content. It's calculated using the block's number, data, nonce, and the previous block's hash. A valid hash must start with a specific number of zeros, determined by the difficulty.</p>
+                        </div>
+                        <div id="info-mining" class="hidden">
+                            <h3 class="font-bold text-lg text-gray-800">Mining</h3>
+                            <p>Mining is the process of finding a valid hash. The simulator does this by rapidly trying different <strong class="has-tooltip text-blue-500 cursor-pointer">Nonce<span class="tooltip bg-gray-800 text-white text-xs rounded py-1 px-2 absolute z-10 -mt-8">A random number used once.</span></strong> values until the hash meets the difficulty requirement. Click "Mine" to see it in action!</p>
+                        </div>
+                        <div id="info-chain" class="hidden">
+                            <h3 class="font-bold text-lg text-gray-800">Chain Validity</h3>
+                            <p>A blockchain is a linked list of blocks, secured by cryptography. Each block contains the hash of the one before it. If an attacker alters a block, its hash changes, breaking the link and making all subsequent blocks invalid. This makes the chain tamper-evident.</p>
+                        </div>
+                        <div id="info-consensus" class="hidden">
+                            <h3 class="font-bold text-lg text-gray-800">Consensus</h3>
+                            <p>In a real blockchain, multiple computers (nodes) hold a copy of the chain. When a new block is mined, nodes check its validity. The new block is only added if the majority of nodes agree. This distributed consensus makes the network secure.</p>
+                        </div>
+                    </div>
+                    <div class="mt-6 border-t pt-4">
+                        <h3 class="font-semibold text-lg mb-2">Key Terms</h3>
+                        <ul class="space-y-2 text-sm">
+                            <li><strong class="text-blue-600">Nonce:</strong> A number used to find a valid hash during mining.</li>
+                            <li><strong class="text-blue-600">Difficulty:</strong> A measure of how hard it is to find a valid hash. More leading zeros required means higher difficulty.</li>
+                            <li><strong class="text-blue-600">Immutability:</strong> The inability to change something. Once data is on the blockchain, it's extremely difficult to alter.</li>
+                        </ul>
+                    </div>
+                </aside>
+                <!-- Nodes Section -->
+                <div id="nodes-section" class="w-full lg:w-2/3 mt-8 lg:mt-0">
+                    <h2 class="text-2xl font-semibold mb-4">Network Nodes</h2>
+                    <div id="nodes-container" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <!-- Nodes will be injected here -->
+                    </div>
+                </div>
+            </div>
+
+            <footer class="text-xs text-gray-500 mt-6">
+                <div id="chainSummary"></div>
+            </footer>
+        </div>
+        <!-- END capture area -->
+    </div>
+
+    <!-- Modal for Mining -->
+    <div id="miningModal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-8 rounded-lg shadow-2xl text-center">
+            <h3 class="text-2xl font-bold mb-4">Mining Block...</h3>
+            <div class="w-16 h-16 border-4 border-blue-500 border-dashed rounded-full animate-spin mx-auto"></div>
+            <p class="mt-4 text-gray-600">Trying different nonces to find a valid hash.</p>
+            <p class="mt-2 font-mono text-sm break-all" id="miningHashAttempt"></p>
+        </div>
+    </div>
+
+    <!-- Modal for Sharing -->
+    <div id="shareModal" class="fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-8 rounded-lg shadow-2xl w-full max-w-md">
+            <h3 class="text-2xl font-bold mb-6 text-center">Share Your Work</h3>
+            <div class="space-y-4">
+                <div>
+                    <label for="studentName" class="block text-sm font-medium text-gray-700">Your Name</label>
+                    <input type="text" id="studentName" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g., Priya S.">
+                </div>
+                <div>
+                    <label for="rollNumber" class="block text-sm font-medium text-gray-700">Roll Number</label>
+                    <input type="text" id="rollNumber" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g., 22EC001">
+                </div>
+            </div>
+            <div class="mt-8 flex justify-end gap-3">
+                <button id="cancelShareBtn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg">Cancel</button>
+                <button id="generatePngBtn" class="bg-teal-500 hover:bg-teal-600 text-white font-bold py-2 px-4 rounded-lg flex items-center gap-2"><i data-lucide="image" class="w-5 h-5"></i>PNG</button>
+                <button id="generatePdfBtn" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg flex items-center gap-2"><i data-lucide="file-text" class="w-5 h-5"></i>PDF</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CLASSES (Block, Blockchain, UI) ---
+        class Block {
+            constructor(index, timestamp, data, previousHash = '') {
+                this.index = index;
+                this.timestamp = timestamp;
+                this.data = data;
+                this.previousHash = previousHash;
+                this.hash = this.calculateHash();
+                this.nonce = 0;
+            }
+
+            calculateHash() {
+                return CryptoJS.SHA256(this.index + this.previousHash + this.timestamp + JSON.stringify(this.data) + this.nonce).toString();
+            }
+
+            mineBlock(difficulty) {
+                const target = Array(difficulty + 1).join("0");
+                const minePromise = new Promise((resolve) => {
+                    const mine = () => {
+                        this.nonce++;
+                        this.hash = this.calculateHash();
+                        if (this.hash.substring(0, difficulty) !== target) {
+                            if (this.nonce % 1000 === 0) { 
+                                document.getElementById('miningHashAttempt').textContent = `Nonce: ${this.nonce}\nHash: ${this.hash}`;
+                                requestAnimationFrame(mine);
+                            } else {
+                                mine();
+                            }
+                        } else {
+                            resolve();
+                        }
+                    };
+                    mine();
+                });
+                return minePromise;
+            }
+        }
+
+        class Blockchain {
+            constructor() {
+                this.difficulty = 4; 
+                this.chain = [this.createGenesisBlock()];
+                this.nodes = [{ id: 1, blockchain: this }];
+            }
+
+            createGenesisBlock() {
+                return new Block(0, new Date().toISOString(), "Genesis Block", "0");
+            }
+
+            getLatestBlock() {
+                return this.chain[this.chain.length - 1];
+            }
+
+            addBlock(newBlock) {
+                newBlock.previousHash = this.getLatestBlock().hash;
+                return newBlock.mineBlock(this.difficulty).then(() => {
+                    this.chain.push(newBlock);
+                    this.broadcastChain();
+                });
+            }
+            
+            addNode() {
+                const newNode = { id: this.nodes.length + 1, blockchain: new Blockchain() };
+                newNode.blockchain.chain = JSON.parse(JSON.stringify(this.chain)); // Deep copy
+                this.nodes.push(newNode);
+                this.broadcastChain();
+            }
+
+            broadcastChain() {
+                const mainChain = JSON.stringify(this.chain);
+                this.nodes.forEach(node => {
+                    node.blockchain.chain = JSON.parse(mainChain);
+                    node.blockchain.chain = node.blockchain.chain.map((blockData) => {
+                        const block = new Block(blockData.index, blockData.timestamp, blockData.data, blockData.previousHash);
+                        block.hash = blockData.hash;
+                        block.nonce = blockData.nonce;
+                        return block;
+                    });
+                });
+                ui.renderNodes();
+            }
+
+            isChainValid(chainToValidate = this.chain) {
+                for (let i = 1; i < chainToValidate.length; i++) {
+                    const currentBlock = chainToValidate[i];
+                    const previousBlock = chainToValidate[i - 1];
+                    if (currentBlock.hash !== currentBlock.calculateHash()) return false;
+                    if (currentBlock.previousHash !== previousBlock.hash) return false;
+                }
+                return true;
+            }
+        }
+
+        class UI {
+            constructor() {
+                this.blockchainContainer = document.getElementById('blockchain');
+                this.nodesContainer = document.getElementById('nodes-container');
+                this.nodesSection = document.getElementById('nodes-section');
+                this.miningModal = document.getElementById('miningModal');
+                this.shareModal = document.getElementById('shareModal');
+                this.overlay = document.getElementById('screenshotOverlay');
+                this.ovName = document.getElementById('ovName');
+                this.ovRoll = document.getElementById('ovRoll');
+                this.ovTs = document.getElementById('ovTs');
+                this.summary = document.getElementById('chainSummary');
+                this.educationalPanels = {
+                    welcome: document.getElementById('info-welcome'),
+                    data: document.getElementById('info-data'),
+                    hash: document.getElementById('info-hash'),
+                    mining: document.getElementById('info-mining'),
+                    chain: document.getElementById('info-chain'),
+                    consensus: document.getElementById('info-consensus'),
+                };
+            }
+
+            initEventListeners() {
+                document.getElementById('addBlockBtn').addEventListener('click', handleAddBlock);
+                document.getElementById('addNodeBtn').addEventListener('click', handleAddNode);
+                document.getElementById('restartBtn').addEventListener('click', handleRestart);
+                document.getElementById('shareBtn').addEventListener('click', () => this.shareModal.classList.remove('hidden'));
+                document.getElementById('cancelShareBtn').addEventListener('click', () => this.shareModal.classList.add('hidden'));
+                document.getElementById('generatePngBtn').addEventListener('click', handleGenerateOutput);
+                document.getElementById('generatePdfBtn').addEventListener('click', (e) => handleGenerateOutput(e, 'pdf'));
+            }
+
+            showEducationalInfo(panelKey) {
+                Object.values(this.educationalPanels).forEach(p => p.classList.add('hidden'));
+                if (this.educationalPanels[panelKey]) {
+                    this.educationalPanels[panelKey].classList.remove('hidden');
+                }
+            }
+            
+            renderBlockchain() {
+                this.blockchainContainer.innerHTML = '';
+                simulator.chain.forEach((block, index) => {
+                    const blockElement = this.createBlockElement(block, index);
+                    this.blockchainContainer.appendChild(blockElement);
+                });
+                this.validateAndStyleChain();
+                this.updateSummary();
+                lucide.createIcons();
+            }
+            
+            renderNodes() {
+                this.nodesSection.classList.remove('hidden');
+                this.nodesContainer.innerHTML = '';
+                simulator.nodes.forEach(node => {
+                    const nodeElement = this.createNodeElement(node);
+                    this.nodesContainer.appendChild(nodeElement);
+                });
+            }
+
+            createNodeElement(node) {
+                const nodeDiv = document.createElement('div');
+                nodeDiv.className = 'bg-white p-4 rounded-lg shadow-md';
+                const isValid = simulator.isChainValid(node.blockchain.chain);
+                nodeDiv.innerHTML = `
+                    <h4 class="font-bold text-lg">Node ${node.id}</h4>
+                    <p class="text-sm">Blocks: ${node.blockchain.chain.length}</p>
+                    <p class="text-sm">Status: <span class="font-semibold ${isValid ? 'text-green-500' : 'text-red-500'}">${isValid ? 'Valid' : 'Invalid'}</span></p>
+                    <p class="text-xs break-all mt-2 text-gray-500">Last Hash: ${node.blockchain.getLatestBlock().hash.substring(0, 20)}...</p>
+                `;
+                return nodeDiv;
+            }
+
+            createBlockElement(block, index) {
+                const blockDiv = document.createElement('div');
+                blockDiv.setAttribute('id', `block-${index}`);
+                blockDiv.className = 'block bg-white border-2 border-gray-200 p-4 rounded-xl relative';
+                
+                const isGenesis = index === 0;
+                const chainLink = !isGenesis ? `<div class="chain-link"></div>` : '';
+
+                blockDiv.innerHTML = `
+                    ${chainLink}
+                    <div class="flex flex-col md:flex-row md:items-center justify-between">
+                        <h3 class="font-bold text-xl mb-2 md:mb-0 flex items-center gap-2">
+                            <i data-lucide="package" class="w-6 h-6 text-gray-500"></i>
+                            Block ${block.index} ${isGenesis ? '(Genesis)' : ''}
+                        </h3>
+                        <span class="text-xs text-gray-500">${new Date(block.timestamp).toLocaleString()}</span>
+                    </div>
+                    <div class="mt-4 space-y-3">
+                        <div class="flex flex-col">
+                            <label class="text-sm font-medium text-gray-600">Data</label>
+                            <textarea class="data-input mt-1 p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-400" rows="3" data-index="${index}" onfocus="ui.showEducationalInfo('data')">${block.data}</textarea>
+                        </div>
+                        <div class="flex flex-col">
+                            <label class="text-sm font-medium text-gray-600 has-tooltip">Previous Hash
+                                <span class="tooltip bg-gray-800 text-white text-xs rounded py-1 px-2 absolute z-10 -mt-8">Hash of the previous block. Links the chain.</span>
+                            </label>
+                            <input type="text" class="prev-hash-input mt-1 p-2 bg-gray-100 border border-gray-300 rounded-md font-mono text-xs" value="${block.previousHash}" readonly>
+                        </div>
+                        <div class="flex flex-col">
+                            <label class="text-sm font-medium text-gray-600 has-tooltip" onmouseenter="ui.showEducationalInfo('hash')">Hash
+                                <span class="tooltip bg-gray-800 text-white text-xs rounded py-1 px-2 absolute z-10 -mt-8">This block's unique fingerprint.</span>
+                            </label>
+                            <input type="text" class="hash-input mt-1 p-2 bg-gray-100 border border-gray-300 rounded-md font-mono text-xs" value="${block.hash}" readonly>
+                        </div>
+                        <div class="flex items-center space-x-4">
+                            <div class="flex flex-col w-1/2">
+                                <label class="text-sm font-medium text-gray-600 has-tooltip">Nonce
+                                    <span class="tooltip bg-gray-800 text-white text-xs rounded py-1 px-2 absolute z-10 -mt-8">Number used to find a valid hash.</span>
+                                </label>
+                                <input type="text" class="nonce-input mt-1 p-2 bg-gray-100 border border-gray-300 rounded-md font-mono text-xs" value="${block.nonce}" readonly>
+                            </div>
+                            <button class="mine-btn bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg mt-4 w-1/2 shadow-md transition-transform transform hover:scale-105 flex items-center justify-center gap-2" data-index="${index}" onclick="ui.showEducationalInfo('mining')">
+                                <i data-lucide="pick-axe" class="w-5 h-5"></i> Mine
+                            </button>
+                        </div>
+                    </div>
+                `;
+                
+                blockDiv.querySelector('.data-input').addEventListener('keyup', (e) => {
+                    const idx = e.target.getAttribute('data-index');
+                    simulator.chain[idx].data = e.target.value;
+                    simulator.chain[idx].hash = simulator.chain[idx].calculateHash();
+                    this.renderBlockchain();
+                    this.showEducationalInfo('chain');
+                });
+
+                blockDiv.querySelector('.mine-btn').addEventListener('click', (e) => {
+                    const idx = e.currentTarget.getAttribute('data-index');
+                    this.mineBlockUI(idx);
+                });
+
+                return blockDiv;
+            }
+            
+            async mineBlockUI(index) {
+                this.miningModal.classList.remove('hidden');
+                document.getElementById('miningHashAttempt').textContent = '';
+                const blockElement = document.getElementById(`block-${index}`);
+                blockElement.classList.add('mining-pulse');
+
+                const blockToMine = simulator.chain[index];
+                if (index > 0) {
+                    blockToMine.previousHash = simulator.chain[index - 1].hash;
+                }
+                await blockToMine.mineBlock(simulator.difficulty);
+
+                for (let i = index + 1; i < simulator.chain.length; i++) {
+                    simulator.chain[i].previousHash = simulator.chain[i-1].hash;
+                    await simulator.chain[i].mineBlock(simulator.difficulty);
+                }
+                
+                blockElement.classList.remove('mining-pulse');
+                simulator.broadcastChain();
+                this.miningModal.classList.add('hidden');
+                this.renderBlockchain();
+                this.showEducationalInfo('chain');
+            }
+
+            updateSummary() {
+                this.summary.textContent = `Difficulty: ${simulator.difficulty} · Total Blocks: ${simulator.chain.length} · Nodes: ${simulator.nodes.length}`;
+            }
+
+            validateAndStyleChain() {
+                let overallValidity = true;
+                for (let i = 0; i < simulator.chain.length; i++) {
+                    const block = simulator.chain[i];
+                    const blockElement = document.getElementById(`block-${i}`);
+                    if (!blockElement) continue;
+                    
+                    const hashInput = blockElement.querySelector('.hash-input');
+                    const chainLink = blockElement.querySelector('.chain-link');
+                    const currentHash = block.calculateHash();
+                    const isHashValid = currentHash.substring(0, simulator.difficulty) === Array(simulator.difficulty + 1).join("0");
+                    const isLinkValid = i === 0 || block.previousHash === simulator.chain[i - 1].hash;
+                    const isBlockValid = isHashValid && isLinkValid && overallValidity;
+
+                    if (!isBlockValid) {
+                        blockElement.classList.add('invalid');
+                        if (chainLink) chainLink.classList.add('invalid');
+                        overallValidity = false;
+                    } else {
+                        blockElement.classList.remove('invalid');
+                        if (chainLink) chainLink.classList.remove('invalid');
+                    }
+                    hashInput.value = currentHash;
+                }
+            }
+        }
+
+        // --- GLOBAL STATE & HANDLERS ---
+        let simulator;
+        let ui;
+
+        const handleAddBlock = () => {
+            ui.miningModal.classList.remove('hidden');
+            document.getElementById('miningHashAttempt').textContent = '';
+            const newBlock = new Block(simulator.getLatestBlock().index + 1, new Date().toISOString(), 'New Block Data');
+            simulator.addBlock(newBlock).then(() => {
+                ui.miningModal.classList.add('hidden');
+                ui.renderBlockchain();
+            });
+        };
+
+        const handleAddNode = () => {
+            simulator.addNode();
+            ui.showEducationalInfo('consensus');
+        };
+
+        const handleRestart = () => {
+            simulator = new Blockchain();
+            ui.miningModal.classList.remove('hidden');
+            document.getElementById('miningHashAttempt').textContent = 'Creating new Genesis Block...';
+            simulator.chain[0].mineBlock(simulator.difficulty).then(() => {
+                ui.miningModal.classList.add('hidden');
+                ui.renderBlockchain();
+                ui.renderNodes();
+                ui.showEducationalInfo('welcome');
+            });
+        };
+
+        const handleGenerateOutput = async (event, type = 'png') => {
+            const name = document.getElementById('studentName').value || 'N/A';
+            const roll = document.getElementById('rollNumber').value || 'N/A';
+            const timestamp = new Date().toLocaleString();
+
+            // Populate overlay text
+            ui.ovName.textContent = name;
+            ui.ovRoll.textContent = roll;
+            ui.ovTs.textContent = timestamp;
+
+            const overlay = ui.overlay;
+            const captureArea = document.getElementById('capture-area');
+            overlay.style.display = 'block';
+            ui.shareModal.classList.add('hidden');
+
+            // Make sure we're at the top for a clean capture
+            window.scrollTo({ top: 0, behavior: 'instant' });
+
+            // Swap inputs to textareas for full visibility
+            const inputsToReplace = captureArea.querySelectorAll('.hash-input, .prev-hash-input');
+            const originalInputs = [];
+            inputsToReplace.forEach(input => {
+                const textarea = document.createElement('textarea');
+                textarea.value = input.value;
+                textarea.className = input.className.replace('p-2', '') + ' screenshot-hash-visible';
+                textarea.readOnly = true;
+                originalInputs.push({ parent: input.parentNode, original: input, placeholder: textarea });
+                input.parentNode.replaceChild(textarea, input);
+            });
+
+            await new Promise(resolve => setTimeout(resolve, 120));
+
+            html2canvas(captureArea, {
+                windowWidth: captureArea.scrollWidth,
+                windowHeight: captureArea.scrollHeight,
+                scrollY: -window.scrollY,
+                scale: 2
+            }).then(canvas => {
+                if (type === 'pdf') {
+                    const { jsPDF } = window.jspdf;
+                    const imgData = canvas.toDataURL('image/png');
+                    const pdf = new jsPDF({
+                        orientation: 'p',
+                        unit: 'px',
+                        format: [canvas.width, canvas.height]
+                    });
+                    pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
+                    pdf.save(`blockchain-submission-${roll}.pdf`);
+                } else {
+                    const link = document.createElement('a');
+                    link.download = `blockchain-submission-${roll}.png`;
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                }
+                
+                // Revert textareas back to inputs
+                originalInputs.forEach(({ parent, original, placeholder }) => {
+                    if (parent.contains(placeholder)) {
+                        parent.replaceChild(original, placeholder);
+                    }
+                });
+                overlay.style.display = 'none';
+            });
+        };
+
+        // --- INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            simulator = new Blockchain();
+            ui = new UI();
+            
+            ui.miningModal.classList.remove('hidden');
+            document.getElementById('miningHashAttempt').textContent = 'Mining Genesis Block...';
+            simulator.chain[0].mineBlock(simulator.difficulty).then(() => {
+                ui.miningModal.classList.add('hidden');
+                ui.renderBlockchain();
+                ui.renderNodes();
+                ui.showEducationalInfo('welcome');
+                ui.initEventListeners();
+            });
+        });
+
+    </script>
+</body>
+</html>
